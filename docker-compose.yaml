@@ -1,0 +1,82 @@
+services:
+  catalogue:
+    build:
+      context: ./catalogue
+      dockerfile: docker/Dockerfile
+      network: host
+    #ports:
+     # - "5000:5000"
+    environment:
+      DATABASE_URL: sqlite:////data/catalogue.db
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - catalogue_data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  catalogue-worker:
+    build:
+      context: ./catalogue
+      dockerfile: docker/Dockerfile
+      network: host
+    working_dir: /app/src
+    command: ["python", "-m", "backend.worker"]
+    environment:
+      DATABASE_URL: sqlite:////data/catalogue.db
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - catalogue_data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  sales:
+    build:
+      context: ./sales
+      dockerfile: docker/Dockerfile
+      network: host
+    #ports:
+     # - "5001:5001"
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  users:
+    build:
+      context: ./users
+      dockerfile: docker/Dockerfile
+      network: host
+    environment:
+      DATABASE_URL: sqlite:////data/users.db
+      JWT_SECRET: ${JWT_SECRET:-dev-secret}
+    volumes:
+      - users_data:/data
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "8089:80"
+    volumes:
+      - ./r-proxy/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - catalogue
+      - sales
+      - users
+
+volumes:
+  catalogue_data:
+  users_data:
